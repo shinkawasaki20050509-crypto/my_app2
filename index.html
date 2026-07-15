@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>目覚まし時計</title>
+    
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="目覚まし時計">
+    
+    <style>
+        :root {
+            --bg-color: #0f172a;
+            --card-color: #1e293b;
+            --text-color: #f8fafc;
+            --accent-color: #3b82f6;
+            --danger-color: #ef4444;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            margin: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            text-align: center;
+            overflow: hidden;
+            user-select: none;
+        }
+
+        .container {
+            width: 90%;
+            max-width: 400px;
+            padding: 30px;
+            background-color: var(--card-color);
+            border-radius: 24px;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.3);
+        }
+
+        h1 {
+            font-size: 1.2rem;
+            color: #94a3b8;
+            margin-bottom: 20px;
+            letter-spacing: 0.1em;
+        }
+
+        #clock {
+            font-size: 3.5rem;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+            margin-bottom: 30px;
+            color: var(--text-color);
+            text-shadow: 0 0 10px rgba(59, 130, 246, 0.3);
+        }
+
+        .alarm-settings {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            margin-bottom: 30px;
+        }
+
+        input[type="time"] {
+            font-size: 2rem;
+            padding: 10px;
+            border: none;
+            border-radius: 12px;
+            background-color: #0f172a;
+            color: var(--text-color);
+            text-align: center;
+            outline: none;
+            width: 100%;
+            box-sizing: border-box;
+        }
+
+        button {
+            font-size: 1.1rem;
+            font-weight: 600;
+            padding: 15px;
+            border: none;
+            border-radius: 12px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            width: 100%;
+        }
+
+        .btn-set {
+            background-color: var(--accent-color);
+            color: white;
+        }
+
+        .btn-set.active {
+            background-color: var(--danger-color);
+        }
+
+        .status {
+            font-size: 0.95rem;
+            color: #94a3b8;
+            height: 20px;
+            margin-top: 15px;
+        }
+
+        /* アラーム鳴動中のアニメーション */
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.03); background-color: #2e1015; }
+            100% { transform: scale(1); }
+        }
+
+        .ringing {
+            animation: pulse 0.5s infinite;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container" id="app-container">
+        <h1>DIGITAL ALARM</h1>
+        <div id="clock">00:00:00</div>
+
+        <div class="alarm-settings">
+            <input type="time" id="alarm-time" value="07:00">
+            <button id="alarm-btn" class="btn-set">アラームを設定</button>
+        </div>
+
+        <div class="status" id="status-text">アラームはオフです</div>
+    </div>
+
+    <script>
+        const clockEl = document.getElementById('clock');
+        const alarmTimeInput = document.getElementById('alarm-time');
+        const alarmBtn = document.getElementById('alarm-btn');
+        const statusText = document.getElementById('status-text');
+        const appContainer = document.getElementById('app-container');
+
+        let alarmTime = null;
+        let isAlarmSet = false;
+        let isRinging = false;
+        
+        // 音声周りの設定（Web Audio API）
+        let audioCtx = null;
+        let beepInterval = null;
+
+        // 1. 現在時刻の更新
+        function updateClock() {
+            const now = new Date();
+            const hours = String(now.getHours()).padStart(2, '0');
+            const minutes = String(now.getMinutes()).padStart(2, '0');
+            const seconds = String(now.getSeconds()).padStart(2, '0');
+            
+            clockEl.textContent = `${hours}:${minutes}:${seconds}`;
+
+            // アラーム判定
+            if (isAlarmSet && !isRinging) {
+                const currentTimeString = `${hours}:${minutes}`;
+                if (currentTimeString === alarmTime) {
+                    triggerAlarm();
+                }
+            }
+        }
+        setInterval(updateClock, 1000);
+        updateClock();
+
+        // 2. 音声を鳴らす関数 (ピピピッと交互に鳴る電子音)
+        function startBeep() {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            
+            beepInterval = setInterval(() => {
+                if (!isRinging) return;
+                
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(880, audioCtx.currentTime); // 高めのピピッという音
+                gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+                
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.15); // 0.15秒間だけ鳴らす
+            }, 500); // 0.5秒おきに繰り返す
+        }
+
+        function stopBeep() {
+            if (beepInterval) {
+                clearInterval(beepInterval);
+                beepInterval = null;
+            }
+        }
+
+        // 3. アラームの作動
+        function triggerAlarm() {
+            isRinging = true;
+            statusText.textContent = '朝です！起きてください！';
+            statusText.style.color = '#ef4444';
+            appContainer.classList.add('ringing');
+            alarmBtn.textContent = 'アラームを止める';
+            alarmBtn.classList.add('active');
+            
+            startBeep();
+        }
+
+        // 4. ボタンのクリック処理
+        alarmBtn.addEventListener('click', () => {
+            // iOSなどのブラウザ制限対策: ユーザーの操作時にのみAudioContextを初期化・有効化できる
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+
+            if (isRinging) {
+                // アラーム鳴動時：止める
+                stopAlarm();
+            } else if (isAlarmSet) {
+                // アラームセット時：キャンセル
+                cancelAlarm();
+            } else {
+                // アラーム未設定時：セット
+                setAlarm();
+            }
+        });
+
+        function setAlarm() {
+            alarmTime = alarmTimeInput.value;
+            if (!alarmTime) return;
+            
+            isAlarmSet = true;
+            statusText.textContent = `アラームを ${alarmTime} に設定中`;
+            statusText.style.color = '#3b82f6';
+            alarmBtn.textContent = '設定をキャンセル';
+            alarmBtn.classList.add('active');
+        }
+
+        function cancelAlarm() {
+            isAlarmSet = false;
+            alarmTime = null;
+            statusText.textContent = 'アラームはオフです';
+            statusText.style.color = '#94a3b8';
+            alarmBtn.textContent = 'アラームを設定';
+            alarmBtn.classList.remove('active');
+        }
+
+        function stopAlarm() {
+            isRinging = false;
+            stopBeep();
+            appContainer.classList.remove('ringing');
+            cancelAlarm(); // 止めたらアラーム設定も解除する
+        }
+    </script>
+</body>
+</html>
